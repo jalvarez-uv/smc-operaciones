@@ -1,0 +1,150 @@
+name: Compilar Ejecutables (Windows, Linux y macOS)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: 1. Ejecutar Pruebas (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias y ejecutar pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pytest -v
+
+  build-windows:
+    name: 2. Compilar Windows (.exe)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11 en Windows
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias y PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Compilar ejecutable Windows (.exe)
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name "SMC_Operaciones" --collect-all customtkinter --collect-all reportlab main.py
+
+      - name: Copiar docs y planillas base
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/SMC_Operaciones/docs" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/SMC_Operaciones/data" | Out-Null
+          if (Test-Path "docs") { Copy-Item -Path "docs/*" -Destination "dist/SMC_Operaciones/docs" -Recurse -Force }
+          if (Test-Path "data") { Copy-Item -Path "data/*.xlsx" -Destination "dist/SMC_Operaciones/data" -Force }
+
+      - name: Subir artefacto Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: SMC_Operaciones_Windows_Portable
+          path: dist/SMC_Operaciones/
+
+  build-linux:
+    name: 3. Compilar Linux (Ubuntu / Mint)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias gráficas del sistema (Tkinter)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk tk-dev
+
+      - name: Configurar Python 3.11 en Linux
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias y PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Compilar ejecutable Linux
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name "SMC_Operaciones" --collect-all customtkinter --collect-all reportlab main.py
+
+      - name: Copiar docs y planillas base
+        run: |
+          mkdir -p dist/SMC_Operaciones/docs dist/SMC_Operaciones/data
+          cp -r docs/* dist/SMC_Operaciones/docs/ || true
+          cp data/*.xlsx dist/SMC_Operaciones/data/ || true
+          chmod +x dist/SMC_Operaciones/SMC_Operaciones
+
+      - name: Empaquetar tar.gz conservando permisos de ejecución
+        run: |
+          tar -czf SMC_Operaciones_Linux_Portable.tar.gz -C dist SMC_Operaciones
+
+      - name: Subir artefacto Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: SMC_Operaciones_Linux_Portable
+          path: SMC_Operaciones_Linux_Portable.tar.gz
+
+  build-macos:
+    name: 4. Compilar macOS (.app)
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11 en macOS
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Instalar dependencias y PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+          python -c "import tkinter; print('Tkinter OK')"
+
+      - name: Compilar aplicación macOS (.app)
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name "SMC_Operaciones" --collect-all customtkinter --collect-all reportlab main.py
+
+      - name: Incluir planillas base y documentación en el paquete macOS
+        run: |
+          mkdir -p "dist/SMC_Operaciones.app/Contents/Resources/data"
+          cp data/*.xlsx "dist/SMC_Operaciones.app/Contents/Resources/data/" || true
+          mkdir -p "dist/SMC_Operaciones_macOS/docs"
+          cp -R "dist/SMC_Operaciones.app" "dist/SMC_Operaciones_macOS/"
+          cp -R docs/* "dist/SMC_Operaciones_macOS/docs/" || true
+          ditto -c -k --sequesterRsrc --keepParent "dist/SMC_Operaciones_macOS" "SMC_Operaciones_macOS_Portable.zip"
+
+      - name: Subir artefacto macOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: SMC_Operaciones_macOS_Portable
+          path: SMC_Operaciones_macOS_Portable.zip
